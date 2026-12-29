@@ -1,15 +1,3 @@
-tailwind.config = {
-  theme: {
-    extend: {
-      fontFamily: {
-        display: ['Outfit', 'system-ui', 'sans-serif'],
-        sans: ['Nunito', 'system-ui', 'sans-serif'],
-        mono: ['IBM Plex Mono', 'monospace'],
-      },
-    },
-  },
-};
-
 document.addEventListener('DOMContentLoaded', () => {
   const PowerState = Object.freeze({
     GRID: 'GRID',
@@ -211,13 +199,32 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  let activeLogFilter = 'all';
+
+  function rowMatchesFilter(row) {
+    if (activeLogFilter === 'all') return true;
+    const tone = row.dataset.tone || 'info';
+    if (activeLogFilter === 'fault') return tone === 'fault' || tone === 'warn';
+    if (activeLogFilter === 'state') return row.dataset.kind === 'state';
+    return true;
+  }
+
+  function applyLogFilter() {
+    Array.from(el.eventLog.children).forEach((row) => {
+      row.style.display = rowMatchesFilter(row) ? '' : 'none';
+    });
+  }
+
   function appendLog(msg, tone = 'info') {
     const now = new Date();
     const ts = `${now.toTimeString().split(' ')[0]}.${String(now.getMilliseconds()).padStart(3, '0')}`;
     const colors = { grid: 'text-emerald-400', inv: 'text-cyan-400', warn: 'text-amber-400', fault: 'text-rose-400', info: 'text-slate-300' };
     const row = document.createElement('div');
     row.className = 'flex items-start gap-2 leading-tight';
+    row.dataset.tone = tone;
+    row.dataset.kind = /^(STATE:|CONTACTOR:|LOADS )/.test(msg) ? 'state' : 'event';
     row.innerHTML = `<span class="text-slate-500 shrink-0">[${ts}]</span><span class="${colors[tone] || colors.info}">${msg}</span>`;
+    if (!rowMatchesFilter(row)) row.style.display = 'none';
     el.eventLog.prepend(row);
     while (el.eventLog.children.length > 80) el.eventLog.removeChild(el.eventLog.lastChild);
   }
@@ -294,7 +301,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const genStyle = inp.genFault
       ? ['#f43f5e', '#fb7185', 'GEN FAULT', '#4c0519', 'TRIPPED']
       : !inp.genAvailable ? ['#475569', '#94a3b8', 'OFFLINE', '#1e293b', 'UNAVAILABLE']
-        : ['#f59e0b', '#fbbf24', 'READY', '#291d09', 'NO FAULT'];
+        : out.contactorGen ? ['#f59e0b', '#fbbf24', 'RUNNING', '#291d09', 'ONLINE']
+          : ['#f59e0b', '#fbbf24', 'READY', '#291d09', 'NO FAULT'];
+    byId('nodeGen').classList.toggle('gen-running', out.contactorGen);
     el.boxGen.setAttribute('stroke', genStyle[0]);
     el.svgGenReadout.setAttribute('fill', genStyle[1]);
     el.svgGenReadout.textContent = genStyle[2];
@@ -447,6 +456,18 @@ document.addEventListener('DOMContentLoaded', () => {
     appendLog('System reset to nominal GRID state', 'grid');
   });
   el.btnClearLog.addEventListener('click', () => { el.eventLog.innerHTML = ''; });
+  document.querySelectorAll('.log-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeLogFilter = btn.dataset.logFilter;
+      document.querySelectorAll('.log-filter-btn').forEach((b) => {
+        const active = b === btn;
+        b.className = active
+          ? 'log-filter-btn px-2 py-0.5 rounded-md bg-slate-700/80 text-slate-100 font-semibold cursor-pointer'
+          : 'log-filter-btn px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 cursor-pointer';
+      });
+      applyLogFilter();
+    });
+  });
   el.toggleAutoSoC.addEventListener('change', () => {
     appendLog(`Battery Auto Sim ${el.toggleAutoSoC.checked ? 'ENABLED (drains on Inverter, charges on Grid)' : 'DISABLED'}`, 'inv');
   });

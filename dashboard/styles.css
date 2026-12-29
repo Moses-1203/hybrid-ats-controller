@@ -141,6 +141,25 @@ body {
   opacity: 0.4;
 }
 
+@keyframes spinRotor {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#nodeGen.gen-running #genRotorRing {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spinRotor 1.6s linear infinite;
+}
+
+#sldSvg.sim-paused #nodeGen.gen-running #genRotorRing {
+  animation-play-state: paused !important;
+}
+
 /* Tactile SCADA Range Sliders */
 input[type="range"].scada-slider {
   -webkit-appearance: none;
