@@ -191,7 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     'boxGrid svgGridReadout svgGridPill svgGridPillText wireGridTop bladeGrid lblGridState wireGridBot',
     'boxInv svgInvReadout svgInvBar wireInvTop bladeInv lblInvState wireInvBot',
     'boxGen svgGenReadout svgGenPill svgGenPillText wireGenTop bladeGen lblGenState wireGenBot',
-    'busbarLive svgBusLabel',
+    'busbarLive busFlowLeft busFlowRight svgBusLabel interlockLine interlockBox interlockText',
   ].join(' ').split(/\s+/).forEach((id) => { el[id] = byId(id); });
 
   const tierEls = [1, 2, 3].map((n) => ({
@@ -301,12 +301,36 @@ document.addEventListener('DOMContentLoaded', () => {
       wire.classList.toggle('flow-active', on);
     });
 
+    const isDeadTime = out.activeState === PowerState.DEAD_TIME;
+    el.interlockLine.setAttribute('stroke', isDeadTime ? '#f59e0b' : '#334155');
+    el.interlockLine.setAttribute('opacity', isDeadTime ? '0.95' : '0.7');
+    el.interlockBox.setAttribute('stroke', isDeadTime ? '#f59e0b' : '#334155');
+    el.interlockBox.setAttribute('fill', isDeadTime ? '#291d09' : '#090e17');
+    el.interlockText.setAttribute('fill', isDeadTime ? '#fbbf24' : '#94a3b8');
+    el.interlockText.textContent = isDeadTime ? 'DEAD-TIME: ALL CONTACTORS OPEN' : 'INTERLOCK: MAX 1 CLOSED';
+
     const energized = out.contactorGrid || out.contactorInverter || out.contactorGen;
     el.busbarLive.setAttribute('stroke', energized ? busColor : '#263244');
     el.busbarLive.classList.toggle('flow-active', energized);
+
+    let leftDir = '';
+    let rightDir = '';
+    if (out.contactorGrid) {
+      leftDir = (out.relayTier2 || out.relayTier3) ? 'bus-flow-fwd' : '';
+      rightDir = out.relayTier3 ? 'bus-flow-fwd' : '';
+    } else if (out.contactorInverter) {
+      leftDir = out.relayTier1 ? 'bus-flow-rev' : '';
+      rightDir = out.relayTier3 ? 'bus-flow-fwd' : '';
+    } else if (out.contactorGen) {
+      rightDir = (out.relayTier1 || out.relayTier2) ? 'bus-flow-rev' : '';
+      leftDir = out.relayTier1 ? 'bus-flow-rev' : '';
+    }
+    el.busFlowLeft.setAttribute('class', `flow-overlay flow-overlay-bus ${leftDir}`.trim());
+    el.busFlowRight.setAttribute('class', `flow-overlay flow-overlay-bus ${rightDir}`.trim());
+
     el.svgBusLabel.textContent = energized ? `MAIN AC BUS — ${out.activeState}`
-      : out.activeState === PowerState.DEAD_TIME ? 'MAIN AC BUS — DEAD TIME' : 'MAIN AC BUS — DE-ENERGIZED';
-    el.svgBusLabel.setAttribute('fill', energized ? busColor : out.activeState === PowerState.DEAD_TIME ? '#fbbf24' : '#fb7185');
+      : isDeadTime ? 'MAIN AC BUS — DEAD TIME' : 'MAIN AC BUS — DE-ENERGIZED';
+    el.svgBusLabel.setAttribute('fill', energized ? busColor : isDeadTime ? '#fbbf24' : '#fb7185');
 
     [out.relayTier1, out.relayTier2, out.relayTier3].forEach((on, i) => {
       const tier = tierEls[i];
@@ -371,6 +395,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   el.btnPausePlay.addEventListener('click', () => {
     isPaused = !isPaused;
+    byId('sldSvg').classList.toggle('sim-paused', isPaused);
     el.pauseIcon.className = `fa-solid ${isPaused ? 'fa-play' : 'fa-pause'} text-[11px]`;
     el.pauseText.textContent = isPaused ? 'Resume' : 'Pause';
     appendLog(isPaused ? 'Simulation paused' : 'Simulation resumed');

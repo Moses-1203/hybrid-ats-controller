@@ -97,6 +97,15 @@ body {
   }
 }
 
+@keyframes currentFlowReverse {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 24;
+  }
+}
+
 .flow-overlay {
   stroke: #ffffff;
   stroke-width: 2.2;
@@ -112,10 +121,24 @@ body {
   animation: currentFlow 0.55s linear infinite;
 }
 
-.flow-active + .flow-overlay-bus {
+.flow-overlay-bus {
   stroke-width: 2.8;
   stroke-dasharray: 7 17;
+}
+
+.flow-overlay-bus.bus-flow-fwd {
+  opacity: 0.9;
   animation: currentFlow 0.75s linear infinite;
+}
+
+.flow-overlay-bus.bus-flow-rev {
+  opacity: 0.9;
+  animation: currentFlowReverse 0.75s linear infinite;
+}
+
+#sldSvg.sim-paused .flow-overlay {
+  animation-play-state: paused !important;
+  opacity: 0.4;
 }
 
 /* Tactile SCADA Range Sliders */
