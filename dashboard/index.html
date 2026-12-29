@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hybrid ATS &amp; Load-Shedding Controller — SCADA SLD</title>
+  <!-- Outfit, Nunito & IBM Plex Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Nunito:wght@400;500;600;700;800&family=Outfit:wght@500;600;700&display=swap"
+    rel="stylesheet" />
+  <!-- Font Awesome 6 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" />
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- External CSS & JavaScript -->
+  <link rel="stylesheet" href="styles.css" />
+  <script src="script.js" defer></script>
+</head>
+
+<body class="hmi-shell min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <div class="max-w-[1640px] mx-auto p-3 sm:p-5 lg:p-6 flex flex-col gap-4">
+
+    <!-- ==================== TOP STATUS BAR ==================== -->
+    <header
+      class="scada-panel rounded-2xl px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+      <div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h1 class="font-display text-base sm:text-lg font-bold tracking-tight text-slate-50">
+            Hybrid ATS &amp; Load-Shedding Controller
+          </h1>
+          <span
+            class="text-[10px] font-mono font-semibold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-slate-800/90 text-slate-300 border border-slate-700/80">
+            FSM v1.0
+          </span>
+        </div>
+        <p id="statusMsgDisplay" class="text-xs font-mono font-medium text-emerald-400 mt-0.5 tracking-tight">
+          On Grid (Nominal)
+        </p>
+      </div>
+
+      <!-- Active State Badge + Sim Controls -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div id="stateBadge"
+          class="px-3.5 py-1.5 rounded-full font-mono text-xs font-bold tracking-wider border flex items-center gap-2 bg-emerald-500/15 text-emerald-300 border-emerald-500/40">
+          <span id="stateDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="stateText">GRID</span>
+        </div>
+
+        <div class="h-6 w-px bg-slate-800 hidden sm:block mx-0.5"></div>
+
+        <!-- Pause / Play Button -->
+        <button id="btnPausePlay"
+          class="scada-btn px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+          <i id="pauseIcon" class="fa-solid fa-pause text-[11px]"></i>
+          <span id="pauseText">Pause</span>
+        </button>
+
+        <!-- Speed Toggle (1x / 2x) -->
+        <button id="btnSpeed"
+          class="scada-btn px-3.5 py-1.5 rounded-xl text-xs font-mono font-bold text-cyan-300 cursor-pointer">
+          1x
+        </button>
+
+        <!-- Reset Button -->
+        <button id="btnReset"
+          class="scada-btn scada-btn-danger px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-rotate-left text-[11px]"></i>
+          <span>Reset</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== MAIN WORKSPACE GRID ==================== -->
+    <main class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+
+      <!-- LEFT COLUMN (SLD + Timers + Event Log) -->
+      <section class="xl:col-span-8 flex flex-col gap-4">
+
+        <!-- Interactive SVG Single-Line Diagram Card -->
+        <div class="scada-panel rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/90">
+            <div class="flex items-center gap-2">
+              <span class="w-1.5 h-4 rounded-full bg-emerald-400"></span>
+              <h2 class="font-display text-xs font-bold uppercase tracking-widest text-slate-300">
+                Single-Line Diagram (SLD) — Break-Before-Make Topology
+              </h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-3.5 text-[11px] font-mono text-slate-400">
+              <span class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]"></span>Grid
+              </span>
+              <span class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>Inverter
+              </span>
+              <span class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>Gen / Dead-Time
+              </span>
+              <span class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e]"></span>Fault / Shed
+              </span>
+            </div>
+          </div>
+
+          <!-- Responsive SVG Container -->
+          <div class="sld-container w-full overflow-x-auto rounded-xl border border-slate-800/90 p-1 sm:p-1.5">
+            <svg id="sldSvg" viewBox="0 0 900 492" class="w-full h-auto block select-none"
+              aria-label="Single Line Diagram">
+              <defs>
+                <!-- Engineering Blueprint Grid -->
+                <pattern id="sldGridMinor" width="20" height="20" patternUnits="userSpaceOnUse">
+                  <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#151f2e" stroke-width="0.6" />
+                </pattern>
+                <pattern id="sldGridMajor" width="100" height="100" patternUnits="userSpaceOnUse">
+                  <rect width="100" height="100" fill="url(#sldGridMinor)" />
+                  <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#1c293d" stroke-width="1" />
+                </pattern>
+                <!-- Subtle Neon Glow Filter for Live Conductors -->
+                <filter id="glowLine" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="2.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <!-- Canvas Background -->
+              <rect width="900" height="492" fill="#090e17" rx="8" />
+              <rect width="900" height="492" fill="url(#sldGridMajor)" rx="8" />
+
+              <!-- ================= SOURCE 1: UTILITY GRID ================= -->
+              <g id="nodeGrid" transform="translate(65, 20)">
+                <rect id="boxGrid" x="0" y="0" width="200" height="84" rx="12" fill="#0f1726" stroke="#10b981"
+                  stroke-width="2" />
+                <!-- Grid Pylon / Sine Icon -->
+                <circle cx="26" cy="28" r="14" fill="#064e3b" fill-opacity="0.55" stroke="#10b981" stroke-width="1.4" />
+                <path d="M 17 28 Q 21.5 20, 26 28 T 35 28" fill="none" stroke="#34d399" stroke-width="1.8"
+                  stroke-linecap="round" />
+                <text x="116" y="25" text-anchor="middle" fill="#f1f5f9" font-size="12.5" font-weight="700"
+                  letter-spacing="0.06em" font-family="Outfit, sans-serif">UTILITY GRID</text>
+                <text id="svgGridReadout" x="116" y="47" text-anchor="middle" fill="#34d399" font-size="12.5"
+                  font-weight="600" font-family="IBM Plex Mono, monospace">230.0 V | 50.0 Hz</text>
+                <rect id="svgGridPill" x="71" y="57" width="90" height="18" rx="9" fill="#064e3b" />
+                <text id="svgGridPillText" x="116" y="69.5" text-anchor="middle" fill="#34d399" font-size="9.5"
+                  font-weight="700" letter-spacing="0.05em" font-family="IBM Plex Mono, monospace">NORMAL</text>
+              </g>
+
+              <!-- Upper feeder Grid -> K_GRID -->
+              <line id="wireGridTop" x1="165" y1="104" x2="165" y2="148" stroke="#10b981" stroke-width="4" />
+              <!-- K_GRID Contactor Switch -->
+              <g transform="translate(165, 148)">
+                <circle cx="0" cy="0" r="5" fill="#0f1726" stroke="#10b981" stroke-width="2" />
+                <circle cx="0" cy="48" r="5" fill="#0f1726" stroke="#475569" stroke-width="2" />
+                <line id="bladeGrid" class="switch-blade" x1="0" y1="0" x2="0" y2="48" stroke="#10b981" stroke-width="4.5"
+                  stroke-linecap="round" />
+                <rect x="-64" y="13" width="52" height="22" rx="6" fill="#0d1522" stroke="#283548" stroke-width="1.2" />
+                <text x="-38" y="27.5" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="600"
+                  font-family="IBM Plex Mono, monospace">K_GRID</text>
+                <text id="lblGridState" x="16" y="27.5" fill="#34d399" font-size="10" font-weight="700"
+                  font-family="IBM Plex Mono, monospace">CLOSED</text>
+              </g>
+              <!-- Lower feeder K_GRID -> Busbar -->
+              <line id="wireGridBot" x1="165" y1="196" x2="165" y2="246" stroke="#10b981" stroke-width="4"
+                class="flow-active" />
+              <line x1="165" y1="196" x2="165" y2="246" class="flow-overlay" />
+
+              <!-- ================= SOURCE 2: INVERTER / BATTERY ================= -->
+              <g id="nodeInv" transform="translate(350, 20)">
+                <rect id="boxInv" x="0" y="0" width="200" height="84" rx="12" fill="#0f1726" stroke="#22d3ee"
+                  stroke-width="2" />
+                <!-- Battery / Inverter Icon -->
+                <rect x="14" y="18" width="22" height="14" rx="3" fill="#083344" fill-opacity="0.7" stroke="#22d3ee"
+                  stroke-width="1.4" />
+                <rect x="36" y="22" width="3" height="6" rx="1" fill="#22d3ee" />
+                <rect x="17" y="21" width="12" height="8" rx="1" fill="#22d3ee" fill-opacity="0.85" />
+                <text x="118" y="25" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="700"
+                  letter-spacing="0.05em" font-family="Outfit, sans-serif">INVERTER / BATT</text>
+                <text id="svgInvReadout" x="100" y="47" text-anchor="middle" fill="#38bdf8" font-size="12.5"
+                  font-weight="600" font-family="IBM Plex Mono, monospace">SoC: 85.0%</text>
+                <!-- SoC Progress Track -->
+                <rect x="18" y="59" width="164" height="12" rx="6" fill="#090e17" stroke="#243247" stroke-width="1.2" />
+                <rect id="svgInvBar" x="20" y="61" width="136" height="8" rx="4" fill="#22d3ee" />
+              </g>
+
+              <!-- Upper feeder Inv -> K_INV -->
+              <line id="wireInvTop" x1="450" y1="104" x2="450" y2="148" stroke="#22d3ee" stroke-width="4" />
+              <!-- K_INV Contactor Switch -->
+              <g transform="translate(450, 148)">
+                <circle cx="0" cy="0" r="5" fill="#0f1726" stroke="#22d3ee" stroke-width="2" />
+                <circle cx="0" cy="48" r="5" fill="#0f1726" stroke="#475569" stroke-width="2" />
+                <line id="bladeInv" class="switch-blade" x1="0" y1="0" x2="0" y2="48" stroke="#475569" stroke-width="4.5"
+                  stroke-linecap="round" />
+                <rect x="-64" y="13" width="52" height="22" rx="6" fill="#0d1522" stroke="#283548" stroke-width="1.2" />
+                <text x="-38" y="27.5" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="600"
+                  font-family="IBM Plex Mono, monospace">K_INV</text>
+                <text id="lblInvState" x="16" y="27.5" fill="#64748b" font-size="10" font-weight="700"
+                  font-family="IBM Plex Mono, monospace">OPEN</text>
+              </g>
+              <!-- Lower feeder K_INV -> Busbar -->
+              <line id="wireInvBot" x1="450" y1="196" x2="450" y2="246" stroke="#263244" stroke-width="4" />
+              <line x1="450" y1="196" x2="450" y2="246" class="flow-overlay" />
+
+              <!-- ================= SOURCE 3: BACKUP GENERATOR ================= -->
+              <g id="nodeGen" transform="translate(635, 20)">
+                <rect id="boxGen" x="0" y="0" width="200" height="84" rx="12" fill="#0f1726" stroke="#f59e0b"
+                  stroke-width="2" />
+                <!-- Generator Rotor Icon -->
+                <circle cx="26" cy="28" r="14" fill="#451a03" fill-opacity="0.55" stroke="#f59e0b" stroke-width="1.4" />
+                <text x="26" y="32.5" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="700"
+                  font-family="Outfit, sans-serif">G</text>
+                <text x="118" y="25" text-anchor="middle" fill="#f1f5f9" font-size="12.5" font-weight="700"
+                  letter-spacing="0.06em" font-family="Outfit, sans-serif">BACKUP GEN</text>
+                <text id="svgGenReadout" x="118" y="47" text-anchor="middle" fill="#fbbf24" font-size="12"
+                  font-weight="600" font-family="IBM Plex Mono, monospace">READY</text>
+                <rect id="svgGenPill" x="73" y="57" width="90" height="18" rx="9" fill="#291d09" />
+                <text id="svgGenPillText" x="118" y="69.5" text-anchor="middle" fill="#fbbf24" font-size="9.5"
+                  font-weight="700" letter-spacing="0.05em" font-family="IBM Plex Mono, monospace">NO FAULT</text>
+              </g>
+
+              <!-- Upper feeder Gen -> K_GEN -->
+              <line id="wireGenTop" x1="735" y1="104" x2="735" y2="148" stroke="#f59e0b" stroke-width="4" />
+              <!-- K_GEN Contactor Switch -->
+              <g transform="translate(735, 148)">
+                <circle cx="0" cy="0" r="5" fill="#0f1726" stroke="#f59e0b" stroke-width="2" />
+                <circle cx="0" cy="48" r="5" fill="#0f1726" stroke="#475569" stroke-width="2" />
+                <line id="bladeGen" class="switch-blade" x1="0" y1="0" x2="0" y2="48" stroke="#475569" stroke-width="4.5"
+                  stroke-linecap="round" />
+                <rect x="-64" y="13" width="52" height="22" rx="6" fill="#0d1522" stroke="#283548" stroke-width="1.2" />
+                <text x="-38" y="27.5" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="600"
+                  font-family="IBM Plex Mono, monospace">K_GEN</text>
+                <text id="lblGenState" x="16" y="27.5" fill="#64748b" font-size="10" font-weight="700"
+                  font-family="IBM Plex Mono, monospace">OPEN</text>
+              </g>
+              <!-- Lower feeder K_GEN -> Busbar -->
+              <line id="wireGenBot" x1="735" y1="196" x2="735" y2="246" stroke="#263244" stroke-width="4" />
+              <line x1="735" y1="196" x2="735" y2="246" class="flow-overlay" />
+
+              <!-- ================= MECHANICAL / LOGIC INTERLOCK BAR ================= -->
+              <line x1="165" y1="172" x2="735" y2="172" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 5"
+                opacity="0.7" />
+              <rect x="348" y="160" width="204" height="23" rx="11.5" fill="#090e17" stroke="#334155" stroke-width="1.2" />
+              <text x="450" y="175" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-weight="600"
+                letter-spacing="0.06em" font-family="IBM Plex Mono, monospace">INTERLOCK: MAX 1 CLOSED</text>
+
+              <!-- ================= MAIN AC BUSBAR ================= -->
+              <rect id="busbarBg" x="65" y="242" width="770" height="14" rx="7" fill="#131c2b" stroke="#283548"
+                stroke-width="1.2" />
+              <line id="busbarLive" x1="75" y1="249" x2="825" y2="249" stroke="#10b981" stroke-width="6"
+                stroke-linecap="round" class="flow-active" />
+              <line x1="75" y1="249" x2="825" y2="249" class="flow-overlay flow-overlay-bus" />
+              <rect x="335" y="263" width="230" height="22" rx="11" fill="#0d1522" stroke="#283548" stroke-width="1.2" />
+              <text id="svgBusLabel" x="450" y="277.5" text-anchor="middle" fill="#34d399" font-size="10"
+                font-weight="700" letter-spacing="0.06em" font-family="IBM Plex Mono, monospace">MAIN AC BUS — GRID</text>
+
+              <!-- ================= LOAD TIER 1 (CRITICAL) ================= -->
+              <line id="wireT1Top" x1="165" y1="256" x2="165" y2="298" stroke="#10b981" stroke-width="4"
+                class="flow-active" />
+              <line x1="165" y1="256" x2="165" y2="298" class="flow-overlay" />
+              <g transform="translate(165, 298)">
+                <circle cx="0" cy="0" r="4.5" fill="#0f1726" stroke="#475569" stroke-width="1.8" />
+                <circle cx="0" cy="44" r="4.5" fill="#0f1726" stroke="#475569" stroke-width="1.8" />
+                <line id="bladeT1" class="switch-blade" x1="0" y1="0" x2="0" y2="44" stroke="#10b981" stroke-width="4"
+                  stroke-linecap="round" />
+                <rect x="-54" y="12" width="44" height="20" rx="5" fill="#0d1522" stroke="#283548" stroke-width="1.2" />
+                <text x="-32" y="25.5" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-weight="600"
+                  font-family="IBM Plex Mono, monospace">R_T1</text>
+                <text id="lblT1State" x="14" y="25.5" fill="#34d399" font-size="9.5" font-weight="700"
+                  font-family="IBM Plex Mono, monospace">ON</text>
+              </g>
+              <line id="wireT1Bot" x1="165" y1="342" x2="165" y2="380" stroke="#10b981" stroke-width="4"
+                class="flow-active" />
+              <line x1="165" y1="342" x2="165" y2="380" class="flow-overlay" />
+              <g transform="translate(65, 380)">
+                <rect id="boxT1" x="0" y="0" width="200" height="86" rx="12" fill="#0f1726" stroke="#10b981"
+                  stroke-width="2" />
+                <text x="100" y="24" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700"
+                  letter-spacing="0.04em" font-family="Outfit, sans-serif">TIER 1 — CRITICAL</text>
+                <text x="100" y="44" text-anchor="middle" fill="#94a3b8" font-size="11.5"
+                  font-family="Nunito, sans-serif">Medical • Servers • Security</text>
+                <rect id="pillT1" x="55" y="56" width="90" height="19" rx="9.5" fill="#064e3b" />
+                <text id="pillT1Text" x="100" y="69" text-anchor="middle" fill="#34d399" font-size="9.5"
+                  font-weight="700" letter-spacing="0.05em" font-family="IBM Plex Mono, monospace">ENERGIZED</text>
+              </g>
+
+              <!-- ================= LOAD TIER 2 (ESSENTIAL) ================= -->
+              <line id="wireT2Top" x1="450" y1="256" x2="450" y2="298" stroke="#10b981" stroke-width="4"
+                class="flow-active" />
+              <line x1="450" y1="256" x2="450" y2="298" class="flow-overlay" />
+              <g transform="translate(450, 298)">
+                <circle cx="0" cy="0" r="4.5" fill="#0f1726" stroke="#475569" stroke-width="1.8" />
+                <circle cx="0" cy="44" r="4.5" fill="#0f1726" stroke="#475569" stroke-width="1.8" />
+                <line id="bladeT2" class="switch-blade" x1="0" y1="0" x2="0" y2="44" stroke="#10b981" stroke-width="4"
+                  stroke-linecap="round" />
+                <rect x="-54" y="12" width="44" height="20" rx="5" fill="#0d1522" stroke="#283548" stroke-width="1.2" />
+                <text x="-32" y="25.5" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-weight="600"
+                  font-family="IBM Plex Mono, monospace">R_T2</text>
+                <text id="lblT2State" x="14" y="25.5" fill="#34d399" font-size="9.5" font-weight="700"
+                  font-family="IBM Plex Mono, monospace">ON</text>
+              </g>
+              <line id="wireT2Bot" x1="450" y1="342" x2="450" y2="380" stroke="#10b981" stroke-width="4"
+                class="flow-active" />
+              <line x1="450" y1="342" x2="450" y2="380" class="flow-overlay" />
+              <g transform="translate(350, 380)">
+                <rect id="boxT2" x="0" y="0" width="200" height="86" rx="12" fill="#0f1726" stroke="#10b981"
+                  stroke-width="2" />
+                <text x="100" y="24" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700"
+                  letter-spacing="0.04em" font-family="Outfit, sans-serif">TIER 2 — ESSENTIAL</text>
+                <text x="100" y="44" text-anchor="middle" fill="#94a3b8" font-size="11.5"
+                  font-family="Nunito, sans-serif">Lighting • Fans • Fridge</text>
+                <rect id="pillT2" x="55" y="56" width="90" height="19" rx="9.5" fill="#064e3b" />
+                <text id="pillT2Text" x="100" y="69" text-anchor="middle" fill="#34d399" font-size="9.5"
+                  font-weight="700" letter-spacing="0.05em" font-family="IBM Plex Mono, monospace">ENERGIZED</text>
+              </g>
+
+              <!-- ================= LOAD TIER 3 (NON-CRITICAL) ================= -->
+              <line id="wireT3Top" x1="735" y1="256" x2="735" y2="298" stroke="#10b981" stroke-width="4"
+                class="flow-active" />
+              <line x1="735" y1="256" x2="735" y2="298" class="flow-overlay" />
+              <g transform="translate(735, 298)">
+                <circle cx="0" cy="0" r="4.5" fill="#0f1726" stroke="#475569" stroke-width="1.8" />
+                <circle cx="0" cy="44" r="4.5" fill="#0f1726" stroke="#475569" stroke-width="1.8" />
+                <line id="bladeT3" class="switch-blade" x1="0" y1="0" x2="0" y2="44" stroke="#10b981" stroke-width="4"
+                  stroke-linecap="round" />
+                <rect x="-54" y="12" width="44" height="20" rx="5" fill="#0d1522" stroke="#283548" stroke-width="1.2" />
+                <text x="-32" y="25.5" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-weight="600"
+                  font-family="IBM Plex Mono, monospace">R_T3</text>
+                <text id="lblT3State" x="14" y="25.5" fill="#34d399" font-size="9.5" font-weight="700"
+                  font-family="IBM Plex Mono, monospace">ON</text>
+              </g>
+              <line id="wireT3Bot" x1="735" y1="342" x2="735" y2="380" stroke="#10b981" stroke-width="4"
+                class="flow-active" />
+              <line x1="735" y1="342" x2="735" y2="380" class="flow-overlay" />
+              <g transform="translate(635, 380)">
+                <rect id="boxT3" x="0" y="0" width="200" height="86" rx="12" fill="#0f1726" stroke="#10b981"
+                  stroke-width="2" />
+                <text x="100" y="24" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700"
+                  letter-spacing="0.04em" font-family="Outfit, sans-serif">TIER 3 — NON-CRIT</text>
+                <text x="100" y="44" text-anchor="middle" fill="#94a3b8" font-size="11.5"
+                  font-family="Nunito, sans-serif">HVAC • Water Pump</text>
+                <rect id="pillT3" x="55" y="56" width="90" height="19" rx="9.5" fill="#064e3b" />
+                <text id="pillT3Text" x="100" y="69" text-anchor="middle" fill="#34d399" font-size="9.5"
+                  font-weight="700" letter-spacing="0.05em" font-family="IBM Plex Mono, monospace">ENERGIZED</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <!-- LIVE DETERMINISTIC TIMER PROGRESS BARS -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <!-- Grid Healthy Dwell Timer -->
+          <div class="scada-panel rounded-2xl p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-200">Grid Healthy Dwell</span>
+              <span id="dwellTimerText" class="text-xs font-mono font-bold text-emerald-400 tabular-nums">0.0s / 5.0s</span>
+            </div>
+            <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+              <div id="dwellTimerBar" class="timer-bar h-full bg-emerald-400 rounded-full transition-all duration-100">
+              </div>
+            </div>
+            <p class="text-[10px] font-mono text-slate-400 mt-2">Recovery band: 205–240V, 49–51Hz</p>
+          </div>
+
+          <!-- Dead-Time Interlock Timer -->
+          <div class="scada-panel rounded-2xl p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-200">Dead-Time Interlock</span>
+              <span id="deadTimerText" class="text-xs font-mono font-bold text-amber-400 tabular-nums">0.0s / 2.0s</span>
+            </div>
+            <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+              <div id="deadTimerBar" class="timer-bar h-full bg-amber-400 rounded-full transition-all duration-100">
+              </div>
+            </div>
+            <p class="text-[10px] font-mono text-slate-400 mt-2">Break-before-make: ALL open</p>
+          </div>
+
+          <!-- Stagger Reconnect Timer -->
+          <div class="scada-panel rounded-2xl p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-200">Stagger Reconnect</span>
+              <span id="staggerTimerText" class="text-xs font-mono font-bold text-cyan-400 tabular-nums">0.0s / 2.0s</span>
+            </div>
+            <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+              <div id="staggerTimerBar" class="timer-bar h-full bg-cyan-400 rounded-full transition-all duration-100">
+              </div>
+            </div>
+            <p class="text-[10px] font-mono text-slate-400 mt-2">Sequence: Tier 1 → Tier 2 → Tier 3</p>
+          </div>
+        </div>
+
+        <!-- SCROLLING EVENT / STATE-TRANSITION LOG -->
+        <div class="scada-panel rounded-2xl p-3.5 sm:p-4 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between border-b border-slate-800/90 pb-2">
+            <div class="flex items-center gap-2">
+              <span class="w-1.5 h-4 rounded-full bg-cyan-400"></span>
+              <h2 class="font-display text-xs font-bold uppercase tracking-widest text-slate-300">
+                Event &amp; State-Transition Log
+              </h2>
+            </div>
+            <button id="btnClearLog" class="text-[11px] font-mono text-slate-400 hover:text-slate-100 transition cursor-pointer">
+              Clear Log
+            </button>
+          </div>
+          <div id="eventLog" class="scada-scroll h-44 overflow-y-auto font-mono text-xs space-y-1.5 pr-1">
+            <!-- Dynamically populated log entries -->
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN (CONTROL PANEL, INPUT SLIDERS, FAULT INJECTION) -->
+      <aside class="xl:col-span-4 flex flex-col gap-4">
+
+        <!-- One-Click Fault Injection Buttons -->
+        <div class="scada-panel rounded-2xl p-4">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="w-1.5 h-4 rounded-full bg-amber-400"></span>
+            <h2 class="font-display text-xs font-bold uppercase tracking-widest text-slate-300">
+              One-Click Fault Injection
+            </h2>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button id="btnFaultBrownout"
+              class="p-2.5 rounded-xl text-xs border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 hover:border-amber-400/60 text-amber-200 transition text-left cursor-pointer">
+              <div class="font-bold flex items-center justify-between">
+                <span class="flex items-center gap-1.5"><i class="fa-solid fa-bolt text-amber-400"></i> Brownout</span>
+                <span class="font-mono text-[11px] text-amber-400">175V</span>
+              </div>
+              <div class="text-[10px] font-mono text-amber-300/75 mt-0.5">Drop below 190V trip</div>
+            </button>
+
+            <button id="btnFaultBlackout"
+              class="p-2.5 rounded-xl text-xs border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 hover:border-rose-400/60 text-rose-200 transition text-left cursor-pointer">
+              <div class="font-bold flex items-center justify-between">
+                <span class="flex items-center gap-1.5"><i class="fa-solid fa-plug-circle-xmark text-rose-400"></i> Blackout</span>
+                <span class="font-mono text-[11px] text-rose-400">0V</span>
+              </div>
+              <div class="text-[10px] font-mono text-rose-300/75 mt-0.5">Total utility outage</div>
+            </button>
+
+            <button id="btnFaultSpike"
+              class="p-2.5 rounded-xl text-xs border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 hover:border-rose-400/60 text-rose-200 transition text-left cursor-pointer">
+              <div class="font-bold flex items-center justify-between">
+                <span class="flex items-center gap-1.5"><i class="fa-solid fa-chart-line text-rose-400"></i> Volt/Freq Spike</span>
+                <span class="font-mono text-[11px] text-rose-400">260V</span>
+              </div>
+              <div class="text-[10px] font-mono text-rose-300/75 mt-0.5">260V / 53.0Hz surge</div>
+            </button>
+
+            <button id="btnFaultOverload"
+              class="p-2.5 rounded-xl text-xs border border-orange-500/35 bg-orange-500/10 hover:bg-orange-500/20 hover:border-orange-400/60 text-orange-200 transition text-left cursor-pointer">
+              <div class="font-bold flex items-center justify-between">
+                <span class="flex items-center gap-1.5"><i class="fa-solid fa-fire-flame-curved text-orange-400"></i> Overload</span>
+                <span class="font-mono text-[11px] text-orange-400">105%</span>
+              </div>
+              <div class="text-[10px] font-mono text-orange-300/75 mt-0.5">Triggers load shedding</div>
+            </button>
+
+            <button id="btnRestoreGrid"
+              class="sm:col-span-2 p-2.5 rounded-xl text-xs font-bold border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 hover:border-emerald-400/70 text-emerald-200 transition text-center flex items-center justify-center gap-2 cursor-pointer">
+              <i class="fa-solid fa-circle-check text-emerald-400"></i>
+              <span>Restore Nominal Grid (230V / 50Hz / 55% Load)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Manual Input Sliders -->
+        <div class="scada-panel rounded-2xl p-4 flex flex-col gap-4">
+          <div class="flex items-center gap-2 border-b border-slate-800/90 pb-2.5">
+            <span class="w-1.5 h-4 rounded-full bg-slate-400"></span>
+            <h2 class="font-display text-xs font-bold uppercase tracking-widest text-slate-300">
+              System Inputs (Simulated Sensors)
+            </h2>
+          </div>
+
+          <!-- Grid Voltage Slider -->
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between items-center">
+              <label for="sliderVoltage" class="text-xs font-bold text-slate-200">Grid Voltage</label>
+              <span id="valVoltage" class="text-xs font-mono font-bold text-emerald-400 tabular-nums">230.0 V</span>
+            </div>
+            <input id="sliderVoltage" type="range" min="0" max="280" step="1" value="230" class="scada-slider w-full" />
+            <div class="relative w-full h-1.5 rounded-full bg-rose-500/25 overflow-hidden">
+              <div class="absolute top-0 bottom-0 bg-amber-400/55 voltage-trip-band"></div>
+              <div class="absolute top-0 bottom-0 bg-emerald-400/85 voltage-recovery-band"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>0V</span>
+              <span class="text-amber-300">Trip: 190–250V</span>
+              <span class="text-emerald-400">Rec: 205–240V</span>
+              <span>280V</span>
+            </div>
+          </div>
+
+          <!-- Grid Frequency Slider -->
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between items-center">
+              <label for="sliderFreq" class="text-xs font-bold text-slate-200">Grid Frequency</label>
+              <span id="valFreq" class="text-xs font-mono font-bold text-emerald-400 tabular-nums">50.0 Hz</span>
+            </div>
+            <input id="sliderFreq" type="range" min="45" max="55" step="0.1" value="50" class="scada-slider w-full" />
+            <div class="relative w-full h-1.5 rounded-full bg-rose-500/25 overflow-hidden">
+              <div class="absolute top-0 bottom-0 bg-amber-400/55 frequency-trip-band"></div>
+              <div class="absolute top-0 bottom-0 bg-emerald-400/85 frequency-recovery-band"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>45Hz</span>
+              <span class="text-amber-300">Trip: 48–52Hz</span>
+              <span class="text-emerald-400">Rec: 49–51Hz</span>
+              <span>55Hz</span>
+            </div>
+          </div>
+
+          <!-- Battery SoC Slider -->
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between items-center">
+              <label for="sliderSoC" class="text-xs font-bold text-slate-200">Battery SoC</label>
+              <span id="valSoC" class="text-xs font-mono font-bold text-cyan-400 tabular-nums">85.0 %</span>
+            </div>
+            <input id="sliderSoC" type="range" min="0" max="100" step="1" value="85" class="scada-slider w-full" />
+            <div class="relative w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div class="absolute top-0 bottom-0 left-0 bg-rose-500/70 soc-min-band"></div>
+              <div class="absolute top-0 bottom-0 bg-amber-400/65 soc-recovery-band"></div>
+              <div class="absolute top-0 bottom-0 bg-cyan-400/75 soc-healthy-band"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span class="text-rose-400">Min: 20%</span>
+              <span class="text-amber-300">Rec: 35% | Shed T3: &lt;40%</span>
+              <span>100%</span>
+            </div>
+          </div>
+
+          <!-- Load Current Slider -->
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between items-center">
+              <label for="sliderLoad" class="text-xs font-bold text-slate-200">Load Current Demand</label>
+              <span id="valLoad" class="text-xs font-mono font-bold text-slate-100 tabular-nums">55.0 %</span>
+            </div>
+            <input id="sliderLoad" type="range" min="0" max="120" step="1" value="55" class="scada-slider w-full" />
+            <div class="relative w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div class="absolute top-0 bottom-0 left-0 bg-emerald-400/65 load-normal-band"></div>
+              <div class="absolute top-0 bottom-0 bg-rose-500/80 load-overload-band"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>0%</span>
+              <span class="text-rose-400">Overload Shed: ≥95%</span>
+              <span>120%</span>
+            </div>
+          </div>
+
+          <!-- Generator Digital Toggles -->
+          <div class="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-800/90">
+            <label
+              class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+              <div>
+                <div class="text-xs font-bold text-slate-200">Gen Available</div>
+                <div class="text-[10px] font-mono text-slate-400">Ready / Fuel OK</div>
+              </div>
+              <input id="toggleGenAvailable" type="checkbox" checked
+                class="w-4 h-4 accent-emerald-500 cursor-pointer" />
+            </label>
+
+            <label
+              class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+              <div>
+                <div class="text-xs font-bold text-slate-200">Gen Fault</div>
+                <div class="text-[10px] font-mono text-slate-400">Over-temp / Trip</div>
+              </div>
+              <input id="toggleGenFault" type="checkbox" class="w-4 h-4 accent-rose-500 cursor-pointer" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Quick Telemetry Summary -->
+        <div class="scada-panel rounded-2xl p-4">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="w-1.5 h-4 rounded-full bg-emerald-400"></span>
+            <h2 class="font-display text-xs font-bold uppercase tracking-widest text-slate-300">
+              Controller Telemetry Contract
+            </h2>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs font-mono">
+            <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Active Target</div>
+              <div id="telTargetState" class="font-bold text-slate-100">GRID</div>
+            </div>
+            <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Energized Tier</div>
+              <div id="telTier" class="font-bold text-emerald-400">3 / 3</div>
+            </div>
+            <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Grid Healthy (Trip)</div>
+              <div id="telGridTrip" class="font-bold text-emerald-400">YES</div>
+            </div>
+            <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Grid Healthy (Rec)</div>
+              <div id="telGridRec" class="font-bold text-emerald-400">YES</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+</body>
+
+</html>
