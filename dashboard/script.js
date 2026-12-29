@@ -184,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const el = {};
   [
     'statusMsgDisplay stateBadge stateDot stateText btnPausePlay pauseIcon pauseText btnSpeed btnReset btnClearLog eventLog',
-    'sliderVoltage sliderFreq sliderSoC sliderLoad valVoltage valFreq valSoC valLoad toggleGenAvailable toggleGenFault',
+    'sliderVoltage sliderFreq sliderSoC sliderLoad valVoltage valFreq valSoC valLoad toggleAutoSoC toggleGenAvailable toggleGenFault',
     'btnFaultBrownout btnFaultBlackout btnFaultSpike btnFaultOverload btnRestoreGrid',
     'dwellTimerText dwellTimerBar deadTimerText deadTimerBar staggerTimerText staggerTimerBar',
     'telTargetState telTier telGridTrip telGridRec',
@@ -214,12 +214,23 @@ document.addEventListener('DOMContentLoaded', () => {
   function appendLog(msg, tone = 'info') {
     const now = new Date();
     const ts = `${now.toTimeString().split(' ')[0]}.${String(now.getMilliseconds()).padStart(3, '0')}`;
-    const colors = { grid: 'text-emerald-400', inv: 'text-sky-400', warn: 'text-amber-400', fault: 'text-red-400', info: 'text-slate-300' };
+    const colors = { grid: 'text-emerald-400', inv: 'text-cyan-400', warn: 'text-amber-400', fault: 'text-rose-400', info: 'text-slate-300' };
     const row = document.createElement('div');
     row.className = 'flex items-start gap-2 leading-tight';
     row.innerHTML = `<span class="text-slate-500 shrink-0">[${ts}]</span><span class="${colors[tone] || colors.info}">${msg}</span>`;
     el.eventLog.prepend(row);
     while (el.eventLog.children.length > 80) el.eventLog.removeChild(el.eventLog.lastChild);
+  }
+
+  function getShedReason(tierIdx, inp, out, energized) {
+    if (out.activeState === PowerState.DEAD_TIME) return 'SHED: DEAD-TIME';
+    if (out.activeState === PowerState.FAULT_LOCKOUT) return 'SHED: LOCKOUT';
+    if (inp.loadCurrentPct >= ats.cfg.overloadPct) return 'SHED: OVERLOAD ≥95%';
+    if (out.activeState === PowerState.INVERTER_BATTERY && tierIdx === 2 && inp.batterySoC < ats.cfg.inverterShedTier3SoC) {
+      return 'SHED: LOW SoC <40%';
+    }
+    if (energized) return 'STAGGER WAIT';
+    return 'OFF / SHED';
   }
 
   function renderUI(inp, out) {
@@ -230,10 +241,10 @@ document.addEventListener('DOMContentLoaded', () => {
     el.valLoad.textContent = `${inp.loadCurrentPct.toFixed(1)} %`;
     const tripV = inp.gridVoltage >= 190 && inp.gridVoltage <= 250;
     const tripF = inp.gridFreq >= 48 && inp.gridFreq <= 52;
-    el.valVoltage.className = `text-xs font-mono font-bold ${tripV ? 'text-emerald-400' : 'text-red-400'}`;
-    el.valFreq.className = `text-xs font-mono font-bold ${tripF ? 'text-emerald-400' : 'text-red-400'}`;
-    el.valSoC.className = `text-xs font-mono font-bold ${inp.batterySoC <= 20 ? 'text-red-400' : inp.batterySoC < 40 ? 'text-amber-400' : 'text-sky-400'}`;
-    el.valLoad.className = `text-xs font-mono font-bold ${inp.loadCurrentPct >= 95 ? 'text-red-400' : 'text-slate-200'}`;
+    el.valVoltage.className = `text-xs font-mono font-bold tabular-nums ${tripV ? 'text-emerald-400' : 'text-rose-400'}`;
+    el.valFreq.className = `text-xs font-mono font-bold tabular-nums ${tripF ? 'text-emerald-400' : 'text-rose-400'}`;
+    el.valSoC.className = `text-xs font-mono font-bold tabular-nums ${inp.batterySoC <= 20 ? 'text-rose-400' : inp.batterySoC < 40 ? 'text-amber-400' : 'text-cyan-400'}`;
+    el.valLoad.className = `text-xs font-mono font-bold tabular-nums ${inp.loadCurrentPct >= 95 ? 'text-rose-400' : 'text-slate-100'}`;
 
     const styles = {
       GRID: ['bg-emerald-500/15 text-emerald-300 border-emerald-500/40', 'bg-emerald-400 animate-pulse', 'text-emerald-400', '#10b981'],
@@ -343,9 +354,11 @@ document.addEventListener('DOMContentLoaded', () => {
       tier.bottom.setAttribute('stroke', on ? busColor : '#263244');
       tier.bottom.classList.toggle('flow-active', on);
       tier.box.setAttribute('stroke', on ? busColor : '#263244');
-      tier.pill.setAttribute('fill', on ? '#064e3b' : '#4c0519');
-      tier.pillText.setAttribute('fill', on ? '#34d399' : '#fda4af');
-      tier.pillText.textContent = on ? 'ENERGIZED' : 'OFF / SHED';
+      const isStagger = !on && energized && inp.loadCurrentPct < ats.cfg.overloadPct &&
+        !(out.activeState === PowerState.INVERTER_BATTERY && i === 2 && inp.batterySoC < ats.cfg.inverterShedTier3SoC);
+      tier.pill.setAttribute('fill', on ? '#064e3b' : isStagger ? '#291d09' : '#4c0519');
+      tier.pillText.setAttribute('fill', on ? '#34d399' : isStagger ? '#fbbf24' : '#fda4af');
+      tier.pillText.textContent = on ? 'ENERGIZED' : getShedReason(i, inp, out, energized);
     });
 
     const timers = [
@@ -359,9 +372,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     el.telTargetState.textContent = ats.targetState;
     el.telTier.textContent = `${ats.energizedTier} / 3`;
-    el.telTier.className = `font-bold ${ats.energizedTier === 3 ? 'text-emerald-400' : ats.energizedTier === 0 ? 'text-red-400' : 'text-amber-400'}`;
+    el.telTier.className = `font-bold ${ats.energizedTier === 3 ? 'text-emerald-400' : ats.energizedTier === 0 ? 'text-rose-400' : 'text-amber-400'}`;
     el.telGridTrip.textContent = gridTrip ? 'YES' : 'NO';
-    el.telGridTrip.className = `font-bold ${gridTrip ? 'text-emerald-400' : 'text-red-400'}`;
+    el.telGridTrip.className = `font-bold ${gridTrip ? 'text-emerald-400' : 'text-rose-400'}`;
     el.telGridRec.textContent = gridRec ? 'YES' : 'NO';
     el.telGridRec.className = `font-bold ${gridRec ? 'text-emerald-400' : 'text-amber-400'}`;
 
@@ -385,11 +398,26 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function stepAutoSoC(dt) {
+    if (!el.toggleAutoSoC.checked || dt <= 0) return;
+    let soc = parseFloat(el.sliderSoC.value);
+    const loadPct = parseFloat(el.sliderLoad.value);
+    if (ats.state === PowerState.INVERTER_BATTERY) {
+      soc = Math.max(0, soc - (2.0 + (loadPct / 100) * 3.5) * dt);
+    } else if (ats.state === PowerState.GRID && soc < 100) {
+      soc = Math.min(100, soc + 2.5 * dt);
+    }
+    el.sliderSoC.value = soc.toFixed(1);
+  }
+
   function tick(now) {
     const rawDt = Math.min(0.1, (now - lastFrameTime) / 1000);
     lastFrameTime = now;
-    const out = ats.update(getInputs(), isPaused ? 0 : rawDt * simSpeed);
-    renderUI(getInputs(), out);
+    const dt = isPaused ? 0 : rawDt * simSpeed;
+    stepAutoSoC(dt);
+    const inputs = getInputs();
+    const out = ats.update(inputs, dt);
+    renderUI(inputs, out);
     requestAnimationFrame(tick);
   }
 
@@ -419,6 +447,9 @@ document.addEventListener('DOMContentLoaded', () => {
     appendLog('System reset to nominal GRID state', 'grid');
   });
   el.btnClearLog.addEventListener('click', () => { el.eventLog.innerHTML = ''; });
+  el.toggleAutoSoC.addEventListener('change', () => {
+    appendLog(`Battery Auto Sim ${el.toggleAutoSoC.checked ? 'ENABLED (drains on Inverter, charges on Grid)' : 'DISABLED'}`, 'inv');
+  });
 
   const setInput = (values, message, tone) => {
     Object.entries(values).forEach(([id, value]) => { el[id].value = value; });
